@@ -6,10 +6,11 @@
 //   )
 // }
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import "../style/InterviewReport.scss";
 import { useInterview } from "../hooks/useInterview.js";
 import { Link, useParams } from "react-router";
+import { sendInterviewAssistantMessage } from "../services/interview.api.js";
 
 const NAV_ITEMS = [
   {
@@ -135,11 +136,110 @@ const RoadMapDay = ({ day }) => (
   </div>
 );
 
+const ReportSummaryContent = ({ report, scoreColor }) => (
+  <>
+    <div className="match-score">
+      <p className="match-score__label">Match Score</p>
+      <div className={`match-score__ring ${scoreColor}`}>
+        <span className="match-score__value">{report.matchScore}</span>
+        <span className="match-score__pct">%</span>
+      </div>
+      <p className="match-score__sub">Strong match for this role</p>
+    </div>
+
+    <div className="sidebar-divider" />
+
+    <div className="skill-gaps">
+      <p className="skill-gaps__label">Skill Gaps</p>
+      <div className="skill-gaps__list">
+        {report.skillGaps.map((gap, i) => (
+          <span key={i} className={`skill-tag skill-tag--${gap.severity}`}>
+            {gap.skill}
+          </span>
+        ))}
+      </div>
+    </div>
+  </>
+);
+
 // ── Main Component ────────────────────────────────────────────────────────────
 const InterviewReport = () => {
-  const [activeNav, setActiveNav] = useState("technical");
-  const { report, loading, handleGenerateResumePdf } = useInterview();
   const { interviewId } = useParams();
+  const [activeNav, setActiveNav] = useState("technical");
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatPending, setChatPending] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const chatEndRef = useRef(null);
+  const chatInputRef = useRef(null);
+  const activeInterviewIdRef = useRef(interviewId);
+  const { report, loading, handleGenerateResumePdf } = useInterview();
+
+  useEffect(() => {
+    activeInterviewIdRef.current = interviewId;
+    setAssistantOpen(false);
+    setChatMessages([]);
+    setChatInput("");
+    setChatPending(false);
+    setChatError("");
+  }, [interviewId]);
+
+  useEffect(() => {
+    if (assistantOpen) {
+      chatInputRef.current?.focus();
+    }
+  }, [assistantOpen]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages, chatPending]);
+
+  useEffect(() => {
+    if (!assistantOpen) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setAssistantOpen(false);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [assistantOpen]);
+
+  const handleSendMessage = async (event) => {
+    event.preventDefault();
+    const question = chatInput.trim();
+    if (!question || chatPending) return;
+
+    const requestInterviewId = interviewId;
+    const nextMessages = [...chatMessages, { role: "user", content: question }];
+    setChatMessages(nextMessages);
+    setChatInput("");
+    setChatError("");
+    setChatPending(true);
+
+    try {
+      const { answer } = await sendInterviewAssistantMessage(
+        requestInterviewId,
+        nextMessages.slice(-11),
+      );
+      if (activeInterviewIdRef.current !== requestInterviewId) return;
+      setChatMessages((currentMessages) => [
+        ...currentMessages,
+        { role: "assistant", content: answer },
+      ]);
+    } catch (error) {
+      if (activeInterviewIdRef.current !== requestInterviewId) return;
+      setChatError(
+        error.response?.data?.message ||
+          "Unable to get an answer right now. Please try again.",
+      );
+    } finally {
+      if (activeInterviewIdRef.current === requestInterviewId) {
+        setChatPending(false);
+      }
+    }
+  };
 
   if (loading || !report) {
     return (
@@ -227,7 +327,9 @@ const InterviewReport = () => {
         <div className="interview-divider" />
 
         {/* ── Center Content ── */}
-        <main className="interview-content">
+        <main
+          className={`interview-content${assistantOpen ? " interview-content--assistant-open" : ""}`}
+        >
           {activeNav === "technical" && (
             <section>
               <div className="content-header">
@@ -275,40 +377,149 @@ const InterviewReport = () => {
               </div>
             </section>
           )}
+
+          {assistantOpen && (
+            <div className="report-summary--center">
+              <ReportSummaryContent report={report} scoreColor={scoreColor} />
+            </div>
+          )}
         </main>
 
-        <div className="interview-divider" />
+        {!assistantOpen && <div className="interview-divider" />}
 
         {/* ── Right Sidebar ── */}
-        <aside className="interview-sidebar">
-          {/* Match Score */}
-          <div className="match-score">
-            <p className="match-score__label">Match Score</p>
-            <div className={`match-score__ring ${scoreColor}`}>
-              <span className="match-score__value">{report.matchScore}</span>
-              <span className="match-score__pct">%</span>
-            </div>
-            <p className="match-score__sub">Strong match for this role</p>
-          </div>
-
-          <div className="sidebar-divider" />
-
-          {/* Skill Gaps */}
-          <div className="skill-gaps">
-            <p className="skill-gaps__label">Skill Gaps</p>
-            <div className="skill-gaps__list">
-              {report.skillGaps.map((gap, i) => (
-                <span
-                  key={i}
-                  className={`skill-tag skill-tag--${gap.severity}`}
-                >
-                  {gap.skill}
-                </span>
-              ))}
-            </div>
-          </div>
-        </aside>
+        {!assistantOpen && (
+          <aside className="interview-sidebar">
+            <ReportSummaryContent report={report} scoreColor={scoreColor} />
+          </aside>
+        )}
       </div>
+
+      {assistantOpen && (
+        <div
+          className="assistant-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setAssistantOpen(false);
+          }}
+        >
+          <section
+            className="assistant-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="assistant-title"
+          >
+            <header className="assistant-panel__header">
+              <div>
+                <span className="assistant-panel__eyebrow">Interview prep</span>
+                <h2 id="assistant-title">AI Assistant</h2>
+                <p>Ask a follow-up about your report or preparation.</p>
+              </div>
+              <button
+                type="button"
+                className="assistant-panel__close"
+                aria-label="Close AI assistant"
+                onClick={() => setAssistantOpen(false)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m18 6-12 12M6 6l12 12" />
+                </svg>
+              </button>
+            </header>
+
+            <div className="assistant-panel__messages" aria-live="polite">
+              {chatMessages.length === 0 && (
+                <div className="assistant-panel__welcome">
+                  <span className="assistant-panel__sparkle" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />
+                      <path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" />
+                    </svg>
+                  </span>
+                  <h3>How can I help you prepare?</h3>
+                  <p>
+                    I can explain your skill gaps, discuss interview questions,
+                    or help you plan your next steps using this report.
+                  </p>
+                </div>
+              )}
+              {chatMessages.map((message, index) => (
+                <div
+                  key={`${message.role}-${index}`}
+                  className={`assistant-message assistant-message--${message.role}`}
+                >
+                  {message.content}
+                </div>
+              ))}
+              {chatPending && (
+                <div className="assistant-message assistant-message--assistant assistant-message--typing" role="status">
+                  <span />
+                  <span />
+                  <span />
+                  <span className="visually-hidden">Assistant is thinking</span>
+                </div>
+              )}
+              {chatError && (
+                <p className="assistant-panel__error" role="alert">{chatError}</p>
+              )}
+              <div ref={chatEndRef} />
+            </div>
+
+            <form className="assistant-panel__composer" onSubmit={handleSendMessage}>
+              <label className="visually-hidden" htmlFor="assistant-question">
+                Ask the AI assistant
+              </label>
+              <textarea
+                id="assistant-question"
+                ref={chatInputRef}
+                value={chatInput}
+                onChange={(event) => setChatInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    event.currentTarget.form.requestSubmit();
+                  }
+                }}
+                maxLength={2000}
+                placeholder="Ask a question..."
+                rows={2}
+                disabled={chatPending}
+              />
+              <button
+                type="submit"
+                aria-label="Send message"
+                disabled={chatPending || !chatInput.trim()}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22 2 11 13" />
+                  <path d="m22 2-7 20-4-9-9-4Z" />
+                </svg>
+              </button>
+              <span className="assistant-panel__hint">
+                Answers are AI-generated; verify important details.
+              </span>
+            </form>
+          </section>
+        </div>
+      )}
+
+      <button
+        type="button"
+        className={`assistant-launcher${assistantOpen ? " assistant-launcher--open" : ""}`}
+        aria-label={assistantOpen ? "Close AI assistant" : "Open AI assistant"}
+        aria-expanded={assistantOpen}
+        onClick={() => setAssistantOpen((open) => !open)}
+      >
+        {assistantOpen ? (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m18 6-12 12M6 6l12 12" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 4a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" />
+          </svg>
+        )}
+        <span>Ask AI</span>
+      </button>
     </div>
   );
 };

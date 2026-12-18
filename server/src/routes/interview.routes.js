@@ -1,6 +1,6 @@
 const {Router} = require("express")
 const authUserMiddleware = require("../middleware/auth.middleware")
-const {generateInterViewReportController, getInterviewReportByIdController, getAllInterviewReportsController, generateResumePdfController} = require("../controller/interview.controller")
+const {generateInterViewReportController, getInterviewReportByIdController, getAllInterviewReportsController, generateResumePdfController, interviewAssistantController} = require("../controller/interview.controller")
 const upload = require("../middleware/file.middleware")
 
 
@@ -10,5 +10,6 @@ interviewRouter.post("/generate-report", authUserMiddleware, upload.single("resu
 interviewRouter.get("/get-report/:interviewId", authUserMiddleware, getInterviewReportByIdController);
 interviewRouter.get("/get-all-reports", authUserMiddleware, getAllInterviewReportsController);
 interviewRouter.post("/get-resume/:interviewReportId", authUserMiddleware, generateResumePdfController);
+interviewRouter.post("/assistant/:interviewId", authUserMiddleware, interviewAssistantController);
 
 module.exports = interviewRouter;

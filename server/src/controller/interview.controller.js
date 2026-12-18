@@ -12,6 +12,7 @@ const pdfParse = require("pdf-parse");
 const {
   generateInterviewReport,
   generateResumePdf,
+  generateInterviewAssistantResponse,
 } = require("../services/ai.services");
 const interviewReportModel = require("../model/interviewReport.model");
 
@@ -148,9 +149,62 @@ async function generateResumePdfController(req, res) {
   }
 }
 
+async function interviewAssistantController(req, res) {
+  const { interviewId } = req.params;
+  const { messages } = req.body;
+
+  if (
+    !Array.isArray(messages) ||
+    messages.length < 1 ||
+    messages.length > 12 ||
+    messages.some(
+      (message) =>
+        !message ||
+        !["user", "assistant"].includes(message.role) ||
+        typeof message.content !== "string" ||
+        !message.content.trim() ||
+        message.content.length > 2000,
+    ) ||
+    messages[messages.length - 1]?.role !== "user"
+  ) {
+    return res.status(400).json({
+      message: "Send up to 12 valid messages, ending with a user question.",
+    });
+  }
+
+  try {
+    const interviewReport = await interviewReportModel.findOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!interviewReport) {
+      return res.status(404).json({
+        message: "Interview report not found.",
+      });
+    }
+
+    const answer = await generateInterviewAssistantResponse({
+      report: interviewReport,
+      messages: messages.map(({ role, content }) => ({
+        role,
+        content: content.trim(),
+      })),
+    });
+
+    return res.status(200).json({ answer });
+  } catch (error) {
+    console.error("Interview assistant failed:", error);
+    return res.status(502).json({
+      message: "The AI assistant could not answer right now. Please try again.",
+    });
+  }
+}
+
 module.exports = {
   generateInterViewReportController,
   getInterviewReportByIdController,
   getAllInterviewReportsController,
   generateResumePdfController,
+  interviewAssistantController,
 };

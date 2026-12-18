@@ -95,3 +95,11 @@ export const generateResumePdf = async (interviewReportId) => {
 
   return response.data;
 };
+
+export const sendInterviewAssistantMessage = async (interviewId, messages) => {
+  const response = await api.post(`/interview/assistant/${interviewId}`, {
+    messages,
+  });
+
+  return response.data;
+};
