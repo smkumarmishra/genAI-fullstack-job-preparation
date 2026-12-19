@@ -9,6 +9,7 @@
 // module.exports = {generateInterviewReport}
 
 const pdfParse = require("pdf-parse");
+const mongoose = require("mongoose");
 const {
   generateInterviewReport,
   generateResumePdf,
@@ -108,6 +109,87 @@ async function getAllInterviewReportsController(req, res) {
   });
 }
 
+async function deleteInterviewReportController(req, res) {
+  const { interviewId } = req.params;
+
+  if (!mongoose.Types.ObjectId.isValid(interviewId)) {
+    return res.status(400).json({ message: "Invalid interview report ID." });
+  }
+
+  try {
+    const deletedReport = await interviewReportModel.findOneAndDelete({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!deletedReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    return res.status(200).json({
+      message: "Interview report permanently deleted.",
+      deletedCount: 1,
+    });
+  } catch (error) {
+    console.error("Delete interview report failed:", error);
+    return res.status(500).json({ message: "Unable to delete interview report." });
+  }
+}
+
+async function deleteSelectedInterviewReportsController(req, res) {
+  const reportIds = req.body?.reportIds;
+
+  if (
+    !Array.isArray(reportIds) ||
+    reportIds.length === 0 ||
+    reportIds.length > 1000 ||
+    reportIds.some(
+      (reportId) =>
+        typeof reportId !== "string" ||
+        !mongoose.Types.ObjectId.isValid(reportId),
+    )
+  ) {
+    return res.status(400).json({
+      message: "Select between 1 and 1000 valid interview reports.",
+    });
+  }
+
+  try {
+    const result = await interviewReportModel.deleteMany({
+      _id: { $in: [...new Set(reportIds)] },
+      user: req.user.id,
+    });
+
+    return res.status(200).json({
+      message: "Selected interview reports permanently deleted.",
+      deletedCount: result.deletedCount,
+    });
+  } catch (error) {
+    console.error("Delete selected interview reports failed:", error);
+    return res.status(500).json({
+      message: "Unable to delete the selected interview reports.",
+    });
+  }
+}
+
+async function deleteAllInterviewReportsController(req, res) {
+  try {
+    const result = await interviewReportModel.deleteMany({
+      user: req.user.id,
+    });
+
+    return res.status(200).json({
+      message: "Interview history permanently deleted.",
+      deletedCount: result.deletedCount,
+    });
+  } catch (error) {
+    console.error("Delete all interview reports failed:", error);
+    return res.status(500).json({
+      message: "Unable to delete interview history.",
+    });
+  }
+}
+
 /**
  * @description Controller to generate resume PDF based on user self description, resume and job description.
  */
@@ -205,6 +287,9 @@ module.exports = {
   generateInterViewReportController,
   getInterviewReportByIdController,
   getAllInterviewReportsController,
+  deleteInterviewReportController,
+  deleteSelectedInterviewReportsController,
+  deleteAllInterviewReportsController,
   generateResumePdfController,
   interviewAssistantController,
 };

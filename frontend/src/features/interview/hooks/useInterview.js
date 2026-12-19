@@ -122,6 +122,7 @@ export const useInterview = () => {
     handleGetInterviewReportById,
     handleGetAllInterviewReports,
     handleGenerateResumePdf,
+    setReports,
     report,
     reports,
     loading,

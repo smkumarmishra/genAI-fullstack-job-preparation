@@ -84,6 +84,28 @@ export const getAllInterviewReports = async () => {
   return response.data;
 };
 
+export const deleteInterviewReport = async (interviewId) => {
+  const response = await api.delete(
+    `/interview/delete-report/${interviewId}`,
+  );
+
+  return response.data;
+};
+
+export const deleteSelectedInterviewReports = async (reportIds) => {
+  const response = await api.delete("/interview/delete-reports", {
+    data: { reportIds },
+  });
+
+  return response.data;
+};
+
+export const deleteAllInterviewReports = async () => {
+  const response = await api.delete("/interview/delete-all-reports");
+
+  return response.data;
+};
+
 export const generateResumePdf = async (interviewReportId) => {
   const response = await api.post(
     `/interview/get-resume/${interviewReportId}`,

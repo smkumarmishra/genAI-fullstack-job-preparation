@@ -6,21 +6,65 @@
 //   )
 // }
 
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import "../style/InterviewHome.scss";
 import { useInterview } from "../hooks/useInterview.js";
 import { useNavigate } from "react-router";
 import { useAuth } from "../../auth/hook/useAuth.js";
+import ProfileDrawer from "../../auth/components/ProfileDrawer.jsx";
+import { getProfile } from "../../auth/services/auth.api.js";
 
 const InterviewHome = () => {
-  const { loading, handleGenerateInterViewReport, reports } = useInterview();
-  const { user, handleLogout } = useAuth();
+  const { loading, handleGenerateInterViewReport, reports, setReports } =
+    useInterview();
+  const { user, setUser, handleLogout } = useAuth();
   const [jobDescription, setJobDescription] = useState("");
   const [selfDescription, setSelfDescription] = useState("");
   const [fileName, setFileName] = useState("");
+  const [reportDateFilter, setReportDateFilter] = useState("");
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [accountProfile, setAccountProfile] = useState(null);
   const resumeInputRef = useRef();
+  const profileRequestRevision = useRef(0);
 
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    const requestRevision = profileRequestRevision.current;
+
+    getProfile()
+      .then(({ profile }) => {
+        if (active && requestRevision === profileRequestRevision.current) {
+          setAccountProfile(profile);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          console.error(
+            "Load account profile failed:",
+            error.response?.data || error.message,
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredReports = reportDateFilter
+    ? reports.filter((report) => {
+        const createdAt = new Date(report.createdAt);
+        const localDate = [
+          createdAt.getFullYear(),
+          String(createdAt.getMonth() + 1).padStart(2, "0"),
+          String(createdAt.getDate()).padStart(2, "0"),
+        ].join("-");
+
+        return localDate === reportDateFilter;
+      })
+    : reports;
 
   const handleSignOut = async () => {
     await handleLogout();
@@ -78,6 +122,36 @@ const InterviewHome = () => {
     <div className="home-page">
       <div className="home-topbar">
         <button
+          className={`profile-button${accountProfile?.profileImage ? " profile-button--image" : ""}`}
+          type="button"
+          onClick={() => setProfileOpen(true)}
+          aria-label="Open profile and settings"
+          aria-haspopup="dialog"
+        >
+          {accountProfile?.profileImage ? (
+            <img src={accountProfile.profileImage} alt="" />
+          ) : (
+            <>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="8" r="4" />
+                <path d="M5 21a7 7 0 0 1 14 0" />
+              </svg>
+              <span>Profile</span>
+            </>
+          )}
+        </button>
+        <button
           className="logout-button"
           type="button"
           onClick={handleSignOut}
@@ -102,6 +176,27 @@ const InterviewHome = () => {
           <span>Log out</span>
         </button>
       </div>
+      {profileOpen && (
+        <ProfileDrawer
+          initialProfile={accountProfile}
+          onClose={() => setProfileOpen(false)}
+          onReportsDeleted={(deletedReportIds) => {
+            const deletedIds = new Set(deletedReportIds);
+            setReports((currentReports) =>
+              currentReports.filter((report) => !deletedIds.has(report._id)),
+            );
+          }}
+          onProfileUpdated={(updatedProfile) => {
+            profileRequestRevision.current += 1;
+            setAccountProfile(updatedProfile);
+            setUser({
+              id: updatedProfile.id,
+              userName: updatedProfile.userName,
+              email: updatedProfile.email,
+            });
+          }}
+        />
+      )}
       {/* Page Header */}
       <header className="page-header">
         <h1>
@@ -155,23 +250,9 @@ const InterviewHome = () => {
           {/* Right Panel - Profile */}
           <div className="panel panel--right">
             <div className="panel__header">
-              <span className="panel__icon">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </span>
-              <h2>{user?.userName || "Welcome"}</h2>
+              <h2 className="panel__profile-name">
+                {user?.userName || "Welcome"}
+              </h2>
             </div>
 
             {/* Upload Resume */}
@@ -364,26 +445,53 @@ const InterviewHome = () => {
       {/* Recent Reports List */}
       {reports.length > 0 && (
         <section className="recent-reports">
-          <h2>My Recent Interview Plans</h2>
-          <ul className="reports-list">
-            {reports.map((report) => (
-              <li
-                key={report._id}
-                className="report-item"
-                onClick={() => navigate(`/interview-report/${report._id}`)}
-              >
-                <h3>{report.title || "Untitled Position"}</h3>
-                <p className="report-meta">
-                  Generated on {new Date(report.createdAt).toLocaleDateString()}
-                </p>
-                <p
-                  className={`match-score ${report.matchScore >= 80 ? "score--high" : report.matchScore >= 60 ? "score--mid" : "score--low"}`}
+          <div className="recent-reports__header">
+            <h2>My Recent Interview Plans</h2>
+            <div className="report-date-filter">
+              <label htmlFor="report-date">Filter by date</label>
+              <input
+                id="report-date"
+                type="date"
+                value={reportDateFilter}
+                onChange={(event) => setReportDateFilter(event.target.value)}
+              />
+              {reportDateFilter && (
+                <button
+                  type="button"
+                  className="report-date-filter__clear"
+                  onClick={() => setReportDateFilter("")}
                 >
-                  Match Score: {report.matchScore}%
-                </p>
-              </li>
-            ))}
-          </ul>
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+          {filteredReports.length > 0 ? (
+            <ul className="reports-list">
+              {filteredReports.map((report) => (
+                <li
+                  key={report._id}
+                  className="report-item"
+                  onClick={() => navigate(`/interview-report/${report._id}`)}
+                >
+                  <h3>{report.title || "Untitled Position"}</h3>
+                  <p className="report-meta">
+                    Generated on{" "}
+                    {new Date(report.createdAt).toLocaleDateString()}
+                  </p>
+                  <p
+                    className={`match-score ${report.matchScore >= 80 ? "score--high" : report.matchScore >= 60 ? "score--mid" : "score--low"}`}
+                  >
+                    Match Score: {report.matchScore}%
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="reports-empty-state">
+              No interview plans found for this date.
+            </p>
+          )}
         </section>
       )}
 

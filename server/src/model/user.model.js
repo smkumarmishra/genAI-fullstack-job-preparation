@@ -14,6 +14,23 @@ const userSchema = new mongoose.Schema({
     password:{
         type:String,
         required:true
+    },
+    age:{
+        type:Number,
+        min:13,
+        max:120,
+        default:null
+    },
+    profession:{
+        type:String,
+        trim:true,
+        maxlength:100,
+        default:""
+    },
+    profileImage:{
+        type:String,
+        maxlength:1500000,
+        default:""
     }
 })
 

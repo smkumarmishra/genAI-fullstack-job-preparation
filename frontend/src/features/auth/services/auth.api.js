@@ -25,3 +25,18 @@ export async function getCurrentUser(){
     const response = await api.get("/auth/current-user");
     return response.data;
 }
+
+export async function getProfile(){
+    const response = await api.get("/auth/profile");
+    return response.data;
+}
+
+export async function updateProfile(profileData){
+    const response = await api.put("/auth/profile", profileData);
+    return response.data;
+}
+
+export async function updatePassword(passwordData){
+    const response = await api.patch("/auth/profile/password", passwordData);
+    return response.data;
+}

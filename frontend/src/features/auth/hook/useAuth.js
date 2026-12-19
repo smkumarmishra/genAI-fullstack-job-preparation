@@ -80,6 +80,7 @@ export const useAuth = () => {
 
   return {
     user,
+    setUser,
     loading,
     handleRegister,
     handleLogin,
